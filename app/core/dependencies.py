@@ -4,6 +4,7 @@ from app.services.detectors.hallucination_detector import HallucinationDetector
 from app.services.detectors.pii_detector import PIIDetector
 from app.services.detectors.toxicity_detector import ToxicityDetector
 from app.services.evaluation_pipeline import EvaluationPipeline
+from app.services.prompt_optimizer_service import PromptOptimizerService
 from app.services.ollama_client import OllamaClient
 
 
@@ -34,3 +35,8 @@ def get_evaluation_pipeline() -> EvaluationPipeline:
         toxicity_detector=get_toxicity_detector(),
         pii_detector=get_pii_detector(),
     )
+
+
+@lru_cache(maxsize=1)
+def get_prompt_optimizer_service() -> PromptOptimizerService:
+    return PromptOptimizerService(ollama_client=get_ollama_client())

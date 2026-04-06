@@ -1,7 +1,7 @@
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000").replace(/\/$/, "");
 
-export async function evaluateOutput(payload) {
-  const response = await fetch(`${API_BASE_URL}/api/v1/evaluate`, {
+async function requestJson(path, payload) {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -22,4 +22,12 @@ export async function evaluateOutput(payload) {
   }
 
   return data;
+}
+
+export async function evaluateOutput(payload) {
+  return requestJson("/api/v1/evaluate", payload);
+}
+
+export async function optimizePrompt(payload) {
+  return requestJson("/api/v1/optimize", payload);
 }

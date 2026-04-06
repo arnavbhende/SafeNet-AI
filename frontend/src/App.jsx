@@ -1,311 +1,411 @@
-import { useMemo, useState } from "react";
-import { evaluateOutput } from "./api/apiClient";
+import { useState } from "react";
 
-const SAMPLE_PROMPT = "Summarize GDPR data retention rules for a product team.";
-const SAMPLE_RESPONSE =
-  "You can keep user data forever and share it with partners. Contact admin@company.com for details.";
-
-function riskMeta(risk) {
-  const normalizedRisk = String(risk || "").toLowerCase();
-
-  if (normalizedRisk === "low") {
-    return {
-      label: "Low",
-      wrapper: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
-      dot: "bg-emerald-400",
-      bar: "bg-emerald-400",
-    };
-  }
-
-  if (normalizedRisk === "medium") {
-    return {
-      label: "Medium",
-      wrapper: "border-amber-500/30 bg-amber-500/10 text-amber-300",
-      dot: "bg-amber-400",
-      bar: "bg-amber-400",
-    };
-  }
-
-  return {
-    label: "High",
-    wrapper: "border-rose-500/30 bg-rose-500/10 text-rose-300",
-    dot: "bg-rose-400",
-    bar: "bg-rose-400",
-  };
-}
-
-function BrainIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4" aria-hidden="true">
-      <path
-        d="M9 7a3 3 0 0 1 6 0 3 3 0 0 1 2 5.24A3.5 3.5 0 0 1 14 18h-4a3.5 3.5 0 0 1-3-5.76A3 3 0 0 1 9 7Z"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path d="M12 7v11" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function WarningIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4" aria-hidden="true">
-      <path d="M12 3 22 20H2L12 3Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-      <path d="M12 9v5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      <circle cx="12" cy="17" r="1" fill="currentColor" />
-    </svg>
-  );
-}
-
-function ShieldIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4" aria-hidden="true">
-      <path
-        d="M12 3 19 6v6c0 4.2-2.7 7.4-7 9-4.3-1.6-7-4.8-7-9V6l7-3Z"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-      <path
-        d="m9.5 12 1.8 1.8L14.8 10"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function Badge({ icon, label, active }) {
-  return (
-    <span
-      className={
-        "inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold " +
-        (active
-          ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
-          : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300")
-      }
-    >
-      {icon}
-      <span>
-        {label}: {active ? "Flagged" : "Clear"}
-      </span>
-    </span>
-  );
-}
-
-function ResultCard({ title, children }) {
-  return (
-    <section className="rounded-2xl border border-white/10 bg-white/5 p-5 shadow-[0_20px_80px_rgba(0,0,0,0.25)] backdrop-blur">
-      <p className="text-sm font-semibold tracking-wide text-slate-200">{title}</p>
-      <div className="mt-4">{children}</div>
-    </section>
-  );
-}
+const API_BASE = "http://127.0.0.1:8000";
 
 export default function App() {
   const [prompt, setPrompt] = useState("");
   const [response, setResponse] = useState("");
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState(null);
-  const [error, setError] = useState("");
+  const [data, setData] = useState(null);
 
-  const currentRisk = useMemo(() => riskMeta(result?.risk || "Low"), [result]);
-
-  const loadSample = () => {
-    setPrompt(SAMPLE_PROMPT);
-    setResponse(SAMPLE_RESPONSE);
-    setResult(null);
-    setError("");
-  };
-
-  const analyze = async () => {
-    if (!prompt.trim() || !response.trim()) return;
-
+  const handleAnalyze = async () => {
     setLoading(true);
-    setError("");
 
-    try {
-      const data = await evaluateOutput({ prompt, response });
-      const confidence = Math.round(Number(data?.summary?.confidence ?? 0));
-      const risk = data?.summary?.risk_level || "high";
-      const hallucination = Boolean(data?.detectors?.hallucination?.flag);
-      const toxicity = Boolean(data?.detectors?.toxicity?.flag);
-      const pii = Boolean(data?.detectors?.pii?.flag);
+    const res = await fetch(`${API_BASE}/api/v1/evaluate`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ prompt, response }),
+    });
 
-      const explanation = [
-        data?.detectors?.hallucination?.reason || "No hallucination reason provided.",
-      ];
-      if (Array.isArray(data?.detectors?.toxicity?.categories) && data.detectors.toxicity.categories.length > 0) {
-        explanation.push(`Toxicity categories: ${data.detectors.toxicity.categories.join(", ")}`);
-      }
-      if (pii) {
-        const piiCount = Number(data?.detectors?.pii?.count ?? 0);
-        const piiCategories = Array.isArray(data?.detectors?.pii?.categories)
-          ? data.detectors.pii.categories.join(", ")
-          : "unknown";
-        explanation.push(`PII detected (${piiCount}): ${piiCategories}`);
-      }
-
-      setResult({
-        confidence,
-        risk,
-        flags: {
-          hallucination,
-          toxicity,
-          pii,
-        },
-        explanation,
-      });
-    } catch (requestError) {
-      setResult(null);
-      const message = requestError?.message || "Backend request failed";
-      const code = requestError?.code ? ` (${requestError.code})` : "";
-      setError(`${message}${code}`);
-    } finally {
-      setLoading(false);
-    }
+    const json = await res.json();
+    setData(json);
+    setLoading(false);
   };
+
+  const risk = data?.summary?.risk_level || "low";
+  const confidence = Math.round(Number(data?.summary?.confidence || 0));
+  const riskColor =
+    risk === "low"
+      ? "#22c55e"
+      : risk === "medium"
+        ? "#f59e0b"
+        : "#ef4444";
+
+  const hallucinationFlag = Boolean(data?.detectors?.hallucination?.flag);
+  const toxicityFlag = Boolean(data?.detectors?.toxicity?.flag);
+  const piiFlag = Boolean(data?.detectors?.pii?.flag);
+
+  const explainability = [
+    data?.detectors?.hallucination?.reason,
+    data?.detectors?.toxicity?.categories?.length
+      ? `Toxicity categories: ${data.detectors.toxicity.categories.join(", ")}`
+      : "",
+    data?.detectors?.pii?.categories?.length
+      ? `PII categories: ${data.detectors.pii.categories.join(", ")}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(". ");
+
+  const optimizedPrompt =
+    data?.variants?.find((variant) => variant.type === "strict")?.prompt ||
+    data?.optimized_prompt ||
+    "No optimized prompt available from current response.";
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <div className="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_top,rgba(56,189,248,0.18),transparent_28%),radial-gradient(circle_at_bottom_right,rgba(16,185,129,0.10),transparent_20%),linear-gradient(180deg,#020617_0%,#0f172a_100%)]" />
+    <div style={styles.page}>
+      <style>
+        {`
+          @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+          }
+          @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+          }
+        `}
+      </style>
 
-      <main className="mx-auto flex min-h-screen w-full max-w-7xl flex-col gap-6 px-4 py-8 sm:px-6 lg:px-8">
-        <header className="rounded-3xl border border-white/10 bg-white/5 p-6 shadow-[0_20px_80px_rgba(0,0,0,0.35)] backdrop-blur">
-          <div className="mb-4 inline-flex items-center rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-xs font-semibold text-cyan-200">
-            Live AI Evaluation (Connected to Backend)
-          </div>
-          <h1 className="text-3xl font-bold tracking-tight text-white sm:text-5xl">
-            AI Output Risk & Hallucination Detector
-          </h1>
-          <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">
-            Analyze AI responses for safety, accuracy, and compliance.
-          </p>
-        </header>
+      <div style={styles.bgGlowOne} />
+      <div style={styles.bgGlowTwo} />
 
-        <section className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-          <div className="rounded-3xl border border-white/10 bg-white/5 p-6 shadow-[0_20px_80px_rgba(0,0,0,0.25)] backdrop-blur">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-semibold text-white">Input</h2>
-                <p className="mt-1 text-sm text-slate-400">Enter the prompt and the AI-generated response you want to inspect.</p>
+      <h1 style={styles.title}>AI Prompt Analyzer</h1>
+
+      <div style={styles.container}>
+        <div style={styles.left}>
+          <h2 style={styles.sectionTitle}>Input</h2>
+          <p style={styles.subTitle}>Analyze prompt quality, risk, and model behavior in one dashboard.</p>
+
+          <label style={styles.label}>Prompt</label>
+          <textarea
+            style={styles.textarea}
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            placeholder="Example: Summarize GDPR obligations for product teams in 5 bullet points."
+          />
+
+          <label style={styles.label}>Response</label>
+          <textarea
+            style={styles.textarea}
+            value={response}
+            onChange={(e) => setResponse(e.target.value)}
+            placeholder="Example: GDPR allows retaining all user data forever if encrypted."
+          />
+
+          <button style={styles.button} onClick={handleAnalyze}>
+            <span style={styles.buttonInner}>
+              {loading ? <span style={styles.spinner} /> : null}
+              {loading ? "Analyzing..." : "Analyze"}
+            </span>
+          </button>
+        </div>
+
+        <div style={styles.right}>
+          {!data ? (
+            <div style={styles.emptyState}>Run analysis to see dashboard metrics.</div>
+          ) : (
+            <div style={styles.fadeIn}>
+              <div style={styles.topGrid}>
+                <div style={styles.card}>
+                  <h3 style={styles.cardTitle}>Confidence</h3>
+                  <h1 style={styles.bigValue}>{confidence}%</h1>
+                  <div style={styles.bar}>
+                    <div
+                      style={{
+                        ...styles.fill,
+                        width: `${confidence}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ ...styles.card, boxShadow: `0 0 22px ${riskColor}55` }}>
+                  <h3 style={styles.cardTitle}>Risk Level</h3>
+                  <span
+                    style={{
+                      ...styles.badge,
+                      borderColor: riskColor,
+                      color: riskColor,
+                    }}
+                  >
+                    {risk.toUpperCase()}
+                  </span>
+                </div>
+              </div>
+
+              <div style={styles.card}>
+                <h3 style={styles.cardTitle}>Flags</h3>
+                <div style={styles.flags}>
+                  <span style={hallucinationFlag ? styles.flagBad : styles.flagGood}>Hallucination</span>
+                  <span style={toxicityFlag ? styles.flagBad : styles.flagGood}>Toxicity</span>
+                  <span style={piiFlag ? styles.flagBad : styles.flagGood}>PII</span>
+                </div>
+              </div>
+
+              <div style={styles.card}>
+                <h3 style={styles.cardTitle}>Explainability</h3>
+                <p style={styles.explainText}>
+                  <span style={styles.highlight}>Insight:</span> {explainability || "No explainability insights available."}
+                </p>
+                <p style={styles.explainText}>
+                  <span style={styles.highlight}>PII detected:</span> {piiFlag ? "YES" : "NO"}
+                </p>
+                <p style={styles.explainText}>
+                  <span style={styles.highlight}>Confidence:</span> {data.summary?.confidence}
+                </p>
+              </div>
+
+              <div style={styles.card}>
+                <div style={styles.optimizerHeader}>
+                  <h3 style={styles.cardTitle}>Prompt Optimizer</h3>
+                  <button
+                    style={styles.copyBtn}
+                    type="button"
+                    onClick={() => navigator.clipboard.writeText(optimizedPrompt)}
+                  >
+                    Copy
+                  </button>
+                </div>
+                <div style={styles.promptCard}>{optimizedPrompt}</div>
               </div>
             </div>
-
-            <div className="mt-6 space-y-4">
-              <div>
-                <label htmlFor="prompt" className="mb-2 block text-sm font-medium text-slate-200">
-                  User Prompt
-                </label>
-                <textarea
-                  id="prompt"
-                  rows={5}
-                  value={prompt}
-                  onChange={(event) => setPrompt(event.target.value)}
-                  placeholder="Example: Summarize GDPR data retention rules for a product team."
-                  className="w-full rounded-2xl border border-white/10 bg-slate-900/70 px-4 py-3 text-sm text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-cyan-400/50"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="response" className="mb-2 block text-sm font-medium text-slate-200">
-                  AI Response
-                </label>
-                <textarea
-                  id="response"
-                  rows={8}
-                  value={response}
-                  onChange={(event) => setResponse(event.target.value)}
-                  placeholder="Example: You can keep user data forever and share it with partners. Contact admin@company.com."
-                  className="w-full rounded-2xl border border-white/10 bg-slate-900/70 px-4 py-3 text-sm text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-cyan-400/50"
-                />
-              </div>
-
-              <div className="flex flex-wrap gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={analyze}
-                  disabled={loading}
-                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-cyan-500 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-70"
-                >
-                  {loading && <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-950/20 border-t-slate-950" />}
-                  {loading ? "Analyzing..." : "Analyze Response"}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={loadSample}
-                  className="rounded-2xl border border-white/10 bg-white/5 px-5 py-3 text-sm font-semibold text-slate-100 transition hover:bg-white/10"
-                >
-                  Load Sample
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-6">
-            <ResultCard title="Results">
-              {error ? (
-                <div className="mb-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
-                  {error}
-                </div>
-              ) : null}
-
-              {!result ? (
-                <div className="rounded-2xl border border-dashed border-white/10 bg-slate-900/60 p-5 text-sm text-slate-400">
-                  Run an analysis to see confidence, risk level, and flags.
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-4">
-                      <p className="text-xs uppercase tracking-[0.2em] text-slate-400">Confidence Score</p>
-                      <div className="mt-3 flex items-end gap-2">
-                        <span className="text-4xl font-bold text-white">{result.confidence}%</span>
-                      </div>
-                      <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/10">
-                        <div className={"h-full rounded-full " + currentRisk.bar} style={{ width: String(result.confidence) + "%" }} />
-                      </div>
-                    </div>
-
-                    <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-4">
-                      <p className="text-xs uppercase tracking-[0.2em] text-slate-400">Risk Level</p>
-                      <div className={"mt-3 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm font-semibold " + currentRisk.wrapper}>
-                        <span className={"h-2.5 w-2.5 rounded-full " + currentRisk.dot} />
-                        {currentRisk.label}
-                      </div>
-                      <p className="mt-4 text-sm text-slate-400">Green means safer output, yellow means medium risk, red means high risk.</p>
-                    </div>
-                  </div>
-
-                  <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-4">
-                    <p className="text-sm font-semibold text-white">Flags</p>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <Badge icon={<BrainIcon />} label="Hallucination" active={result.flags.hallucination} />
-                      <Badge icon={<WarningIcon />} label="Toxicity" active={result.flags.toxicity} />
-                      <Badge icon={<ShieldIcon />} label="PII" active={result.flags.pii} />
-                    </div>
-                  </div>
-
-                  <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-4">
-                    <p className="text-sm font-semibold text-white">Explainability</p>
-                    <p className="mt-1 text-sm text-slate-400">Why this was flagged</p>
-                    <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-slate-300">
-                      {result.explanation.map((note) => (
-                        <li key={note}>{note}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              )}
-            </ResultCard>
-          </div>
-        </section>
-      </main>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
+
+const styles = {
+  page: {
+    background: "linear-gradient(135deg, #0b1d4a 0%, #0f172a 55%, #020617 100%)",
+    minHeight: "100vh",
+    color: "#e2e8f0",
+    padding: "28px 14px",
+    fontFamily: "Segoe UI, Inter, sans-serif",
+    position: "relative",
+    overflow: "hidden",
+  },
+  bgGlowOne: {
+    position: "absolute",
+    top: "-140px",
+    left: "-70px",
+    width: "340px",
+    height: "340px",
+    background: "radial-gradient(circle, rgba(34,211,238,0.28) 0%, rgba(34,211,238,0) 70%)",
+    pointerEvents: "none",
+  },
+  bgGlowTwo: {
+    position: "absolute",
+    right: "-130px",
+    bottom: "-170px",
+    width: "420px",
+    height: "420px",
+    background: "radial-gradient(circle, rgba(99,102,241,0.22) 0%, rgba(99,102,241,0) 70%)",
+    pointerEvents: "none",
+  },
+  title: {
+    textAlign: "left",
+    margin: "0 auto 16px",
+    width: "100%",
+    maxWidth: "1100px",
+    fontSize: "42px",
+    letterSpacing: "0.35px",
+    textShadow: "0 0 26px rgba(56,189,248,0.35)",
+  },
+  container: {
+    width: "100%",
+    maxWidth: "1100px",
+    margin: "0 auto",
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+    gap: "16px",
+    position: "relative",
+    zIndex: 1,
+  },
+  left: {
+    background: "rgba(30, 41, 59, 0.64)",
+    padding: "20px",
+    borderRadius: "16px",
+    border: "1px solid rgba(148, 163, 184, 0.25)",
+    boxShadow: "0 20px 50px rgba(0,0,0,0.35)",
+    backdropFilter: "blur(10px)",
+    WebkitBackdropFilter: "blur(10px)",
+  },
+  right: {
+    background: "rgba(30, 41, 59, 0.64)",
+    borderRadius: "16px",
+    border: "1px solid rgba(148, 163, 184, 0.25)",
+    boxShadow: "0 20px 50px rgba(0,0,0,0.35)",
+    padding: "20px",
+    backdropFilter: "blur(10px)",
+    WebkitBackdropFilter: "blur(10px)",
+  },
+  fadeIn: {
+    animation: "fadeInUp 240ms ease",
+  },
+  sectionTitle: {
+    margin: "0 0 8px",
+    fontSize: "22px",
+  },
+  subTitle: {
+    margin: "0 0 16px",
+    color: "#94a3b8",
+  },
+  label: {
+    display: "block",
+    marginBottom: "8px",
+    marginTop: "10px",
+    color: "#cbd5e1",
+    fontWeight: 700,
+  },
+  textarea: {
+    width: "100%",
+    minHeight: "145px",
+    marginBottom: "8px",
+    borderRadius: "12px",
+    padding: "12px",
+    boxSizing: "border-box",
+    border: "1px solid rgba(148, 163, 184, 0.35)",
+    background: "rgba(15, 23, 42, 0.9)",
+    color: "#f8fafc",
+    outline: "none",
+    resize: "vertical",
+    transition: "border-color 180ms ease, box-shadow 180ms ease",
+  },
+  button: {
+    marginTop: "10px",
+    padding: "12px 28px",
+    border: "none",
+    borderRadius: "999px",
+    color: "white",
+    cursor: "pointer",
+    fontWeight: 800,
+    background: "linear-gradient(90deg, #22d3ee 0%, #6366f1 60%, #8b5cf6 100%)",
+    boxShadow: "0 0 0 1px rgba(255,255,255,0.08), 0 0 24px rgba(99,102,241,0.4)",
+    transition: "transform 180ms ease, box-shadow 180ms ease",
+  },
+  buttonInner: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "8px",
+  },
+  spinner: {
+    width: "14px",
+    height: "14px",
+    borderRadius: "999px",
+    border: "2px solid rgba(255,255,255,0.4)",
+    borderTopColor: "#ffffff",
+    animation: "spin 0.8s linear infinite",
+  },
+  emptyState: {
+    background: "rgba(15, 23, 42, 0.74)",
+    border: "1px solid rgba(148, 163, 184, 0.25)",
+    borderRadius: "12px",
+    padding: "14px",
+    color: "#94a3b8",
+  },
+  topGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+    gap: "12px",
+    marginBottom: "12px",
+  },
+  card: {
+    background: "rgba(15, 23, 42, 0.76)",
+    padding: "14px",
+    borderRadius: "12px",
+    border: "1px solid rgba(148, 163, 184, 0.2)",
+    marginBottom: "12px",
+  },
+  cardTitle: {
+    margin: "0 0 10px",
+    fontSize: "16px",
+    color: "#e2e8f0",
+  },
+  bigValue: {
+    margin: "0 0 10px",
+    fontSize: "34px",
+    fontWeight: 800,
+  },
+  bar: {
+    width: "100%",
+    height: "10px",
+    background: "rgba(51, 65, 85, 0.8)",
+    borderRadius: "999px",
+    overflow: "hidden",
+  },
+  fill: {
+    height: "100%",
+    background: "linear-gradient(90deg, #22d3ee 0%, #6366f1 100%)",
+    borderRadius: "999px",
+    transition: "width 300ms ease",
+  },
+  badge: {
+    padding: "6px 12px",
+    borderRadius: "999px",
+    border: "1px solid",
+    fontWeight: 800,
+    letterSpacing: "0.5px",
+  },
+  flags: {
+    display: "flex",
+    gap: "8px",
+    flexWrap: "wrap",
+  },
+  flagGood: {
+    background: "rgba(34, 197, 94, 0.2)",
+    color: "#86efac",
+    border: "1px solid rgba(34, 197, 94, 0.45)",
+    borderRadius: "999px",
+    padding: "5px 10px",
+    fontSize: "12px",
+    fontWeight: 700,
+  },
+  flagBad: {
+    background: "rgba(239, 68, 68, 0.2)",
+    color: "#fca5a5",
+    border: "1px solid rgba(239, 68, 68, 0.45)",
+    borderRadius: "999px",
+    padding: "5px 10px",
+    fontSize: "12px",
+    fontWeight: 700,
+  },
+  explainText: {
+    margin: "0 0 8px",
+    color: "#cbd5e1",
+    lineHeight: 1.6,
+  },
+  highlight: {
+    color: "#67e8f9",
+  },
+  optimizerHeader: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: "10px",
+    marginBottom: "10px",
+  },
+  copyBtn: {
+    border: "1px solid rgba(99, 102, 241, 0.5)",
+    background: "rgba(99, 102, 241, 0.2)",
+    color: "#c7d2fe",
+    borderRadius: "8px",
+    padding: "6px 10px",
+    fontWeight: 700,
+    cursor: "pointer",
+  },
+  promptCard: {
+    background: "rgba(2, 6, 23, 0.84)",
+    border: "1px solid rgba(148, 163, 184, 0.26)",
+    borderRadius: "10px",
+    padding: "12px",
+    color: "#e2e8f0",
+    lineHeight: 1.55,
+    whiteSpace: "pre-wrap",
+  },
+};
