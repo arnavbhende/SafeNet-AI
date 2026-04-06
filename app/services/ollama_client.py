@@ -16,7 +16,7 @@ class OllamaClient:
         payload = {
             "model": self.model,
             "prompt": evaluator_prompt,
-            "stream": False
+            "stream": False,
         }
 
         try:
@@ -24,10 +24,9 @@ class OllamaClient:
                 response = await client.post(url, json=payload)
 
                 if response.status_code != 200:
-                    print("❌ OLLAMA ERROR:", response.text)
                     raise AppError(
                         code="LLM_ERROR",
-                        message="Ollama failed",
+                        message="Model request failed",
                         status_code=500,
                     )
 
@@ -37,17 +36,19 @@ class OllamaClient:
         except httpx.TimeoutException:
             raise AppError(
                 code="LLM_TIMEOUT",
-                message="Model timeout",
+                message="Model did not respond in time",
                 status_code=504,
             )
 
-        except Exception as e:
-            print("❌ CLIENT ERROR:", str(e))
+        except AppError:
+            raise
+
+        except httpx.HTTPError as exc:
             raise AppError(
                 code="LLM_UNAVAILABLE",
                 message="Model unavailable",
                 status_code=503,
-            )
+            ) from exc
 
     # ✅ NEW METHOD (FIX FOR EVALUATION PIPELINE)
     async def generate_json(self, evaluator_prompt: str) -> dict:
@@ -55,6 +56,5 @@ class OllamaClient:
 
         try:
             return json.loads(raw)
-        except Exception:
-            print("⚠️ JSON parse failed in generate_json")
+        except json.JSONDecodeError:
             return {}
